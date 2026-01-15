@@ -1,0 +1,117 @@
+Step By Step My Dual Boot
+[Clean Install Fedora]
+1. Back if you needed
+2. Download Fedora 43
+3. Create Bootable USB Using Rufus
+4. Install Fedora 43 (Dont forget the turn off Secure Boot)
+5. Boom Does not Show Login Page For Some Reason, It Run but now showing login
+----------- Below Line Happen If SDDM (Login Screen) Failed / Do Not Show ----------------------
+6. Restart, When Screen Show GRUB Loader Press <e> Key
+7. And Find the line start with "linux" and the end of line add "nomodeset systemd.unit=multiple-user.target" -> this will allow to not use GUI at all
+8. Enter The system will redirect you to TTY
+9. enter your username and password
+10. type sudo grubby --update-kernel=ALL --args="nomodeset"
+11. next, type lspci | grep -E "3D|VGA" -> there should be a list there for nvidia
+12. next, type sudo dnf remove '*nvidia*' -> remove all nvidia driver
+13. next, type sudo grubby --update-kernel=ALL --remove-args="nomodeset"
+14. reboot, and voila login page
+============= Checkpoint ============================
+[Graphic Driver Problem]
+1. next, here where you update driver nvidia
+2. add sudo dnf install \
+https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
+https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm
+3. sudo dnf update --refresh
+4. type sudo dnf install akmod-nvidia xorg-x11-drv-nvidia-cuda
+5. type sudo akmods --force
+6. type sudo dracut --force
+7. type modinfo nvidia
+8. test it with nvidia-smi (every game should run with __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia glxinfo | grep OpenGL)
+9. Check with lspci -k | grep -A3 NVIDIA
+============= Checkpoint ============================
+[Add Drive Network Like Google Drive Apps In Windows]
+1. Add rclone with sudo dnf install rclone
+2. rclone config
+3. Setup config -> (you need Google Drive API Client Ip and Client Secret Key)
+4. Create empty directory mkdir -p ~/Drive
+5. rclone mount <your-remotes-name in rclone> ~/Drive
+6. mkdir -p ~/.config/systemd/user -> Create Service
+7. nano ~/.config/systemd/user/rclone-gdrive.service
+8. type this
+[Unit]
+Description=Rclone Google Drive Mount
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/rclone mount <your-remote-name in rclone> %h/Drive \
+  --vfs-cache-mode writes \
+  --dir-cache-time 1h \
+  --vfs-cache-max-size 5G \
+  --bwlimit 8M \
+  --poll-interval 1m \
+  --umask 022
+ExecStop=/usr/bin/fusermount -u %h/Drive
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+
+9. systemctl --user daemon-reload
+10. systemctl --user enable --now rclone-gdrive.service
+11. Check with systemctl --user status rclone-gdrive.service
+============= Checkpoint ============================
+[Dual Boot, Where 1 TB Can Be Shared Between Two OS]
+0. Make Sure have empty partition prepare for windows recom 125 GB. Keep it Unallocated and Unmount, And Keep the 1 TB Unallocated and unmount
+1. Download Windows 10
+2. Create Bootable USB For Windows 10
+3. If you in Linux USE WoeUSB it works (going back forward wasted 4 - 6 hr just to make it open installer windows 10)
+4. Add this sudo dnf install git p7zip p7zip-plugins python3-pip python3-wxpython4
+5. and this sudo pip3 install WoeUSB-ng
+6. and this woeusb --version it should work
+7. Get device name lsblk -f
+8. Look at the Category of sda and label don't pick a wrong one. is usually sdX where x the last of in sda level.
+7. and create Bootable with Cmd woeusb <path-to-windows> <device-name>. Wait.
+8. Reboot
+9. Boot Using USB and Process Install Win 10 To 125 GB. And Proceed Normally Like Install Windows
+10. After Install Grubloader will be forced by windows to be priority in the list the linux is there but doesn't give a chance to show
+11. Inside Windows Press Win + X go to Disk Management
+12. There will be Unallocated 1 TB Black Bar
+13. Create a Volume in there using Windows and completed
+14. Reboot
+------------ Grub Loader Priority -------------
+15. Go To Bios, Go to Boot Manager and inside boot manager pick linux to run or press F9 boot Menu and pick linux to run
+16. go to terminal and type sudo grub2-mkconfig -o /boot/grub2/grub.cfg -> there will be result "Found Window Boot Manager on /dev/..."
+17. and continue type and type "sudo efibootmgr". and you can see like
+BootCurrent: 0000
+Timeout: 0 seconds
+BootOrder: 0001,0000,0002,9999 <- priority list
+Boot0000* Fedora <- Belong to fedora
+Boot0001* Windows Boot Manager  <- belong to window
+
+18. Since fedora that have the grubloader we need fedora to be priority
+18. Change that by sudo efibootmgr -o 0000,0001
+19. This will change the Boot Order
+------------ Shared Storage -------------
+20. Inside Linux type lsblk -f you should find one Odd ID that not like this xxxxx-xxxxx-xxxx <- something like this. If you find it, that 1 TB
+21. type sudo mkdir -p /mnt/shared
+22. sudo nano /etc/fstab and add
+UUID=<the storage id>  /mnt/shared  ntfs3  defaults,noatime,uid=1000,gid=1000  0  0
+
+23. type sudo mount -a
+24. type ln -s /mnt/shared ~/Shared
+============= Checkpoint ============================
+Steam Cache is still located in /home
+1. Set Up Cache From Steam Game
+2. Locate The cache -> .steam/steam/steamapps/shaderdata && .steam/steam/steamapps/compatdata
+3. Close Steam Apps. Use pkill steam cmd to complete kill the app
+3. Move the located cache to Shared Storage,
+mv .steam/steam/steamapps/shaderdata /mnt/shared/Linux/.cache/shaderdata
+mv .steam/steam/steamapps/compatdata /mnt/shared/Linux/.cache/compatdata
+
+4. Create syslink to point steam into this new moved folder
+ln -s /mnt/shared/Linux/.cache/shaderdata ~/.steam/steam/steamapps/shaderdata
+ln -s /mnt/shared/Linux/.cache/compatdata ~/.steam/steam/steamapps/compatdata
+
+5. Run Steam look at library and your game they should said "Shader Pre-Caching Update"
